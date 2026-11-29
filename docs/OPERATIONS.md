@@ -125,6 +125,26 @@ Not a failure. The peer was still working when the wait expired. Read
 `bridge_agent_messages`; if the answer is not there yet, wait again. Never resend
 the prompt on a timeout — that queues a second turn and forks the thread.
 
+### A session sits in a tool call forever (`read` never returns)
+
+The peer is blocked on a **permission request**, and a headless session has no UI
+to answer it, so the tool stays `running` and `wait` only ever times out. Check
+`GET /api/session/<id>/permission` — a pending ask names the action
+(`external_directory`, `read`, …) and the paths it covers.
+
+`wait` answers these per host: `agent.permission` is `none` (default), `once`,
+`always` or `reject`, and every answer it sent is reported in the `wait` result:
+
+```json
+{ "state": "idle", "answered": [{ "id": "per_…", "action": "external_directory",
+  "resources": ["/etc/*"], "decision": "once" }] }
+```
+
+`once` unblocks the turn without widening the peer's saved policy; `always` also
+persists the grant for that project (visible in `GET /api/permission/saved`),
+which is how a host gets a permanent approval — measure 2026-11-29 on big-bruh:
+zero saved rows meant every external read hung, and three approvals fixed it.
+
 ### `path escapes the configured fs root`
 
 `fs.root` is a hard boundary. Either use a path inside it or change the root in

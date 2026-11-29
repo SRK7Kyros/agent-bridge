@@ -108,7 +108,8 @@ reference pair.
         "baseUrl": "https://opencode.bigbro-itzamekyros.duckdns.org",
         "username": "opencode",
         "password": "{file:C:/Users/Giulio/.bridge/credentials/big-bro.pw}",
-        "agent": "sisyphus"
+        "agent": "sisyphus",
+        "permission": "once"
       }
     }
   }
@@ -124,6 +125,10 @@ reference pair.
   `..` cannot climb out.
 - `password` accepts `{file:/path}` or `{env:NAME}`. No secret is ever written
   into the repo.
+- `permission` decides what `wait` does with a permission request that would
+  otherwise hang the peer's turn forever: `none` (default), `once`, `always` or
+  `reject`. `once` is the usual setting for an unattended host — it unblocks the
+  turn without saving a grant nobody reviewed.
 
 ## Security
 

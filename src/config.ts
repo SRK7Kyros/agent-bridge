@@ -11,6 +11,8 @@ import { isAbsolute, join, resolve } from "node:path";
 
 export type ShellKind = "posix" | "powershell";
 
+export const PERMISSION_POLICIES = ["none", "once", "always", "reject"] as const;
+
 export interface SshConfig {
   /** Anything ssh accepts as a destination, e.g. "opc@100.73.218.41" or a Host alias. */
   target: string;
@@ -42,6 +44,16 @@ export interface AgentConfig {
   agent?: string;
   /** Default working directory used when creating sessions. */
   directory?: string;
+  /**
+   * How `wait` answers a permission request that blocks the peer's turn.
+   * A headless session has no UI, so an unanswered ask keeps the tool in
+   * "running" forever and `wait` sees only a stalled turn.
+   * - "none" (default): leave it alone, for a host where a human watches the UI.
+   * - "once": approve this single use.
+   * - "always": approve and save the grant for the project.
+   * - "reject": deny it, so the peer gets a tool error instead of silence.
+   */
+  permission?: "none" | "once" | "always" | "reject";
 }
 
 export interface HostConfig {
@@ -138,6 +150,12 @@ function validate(raw: unknown, path: string): BridgeConfig {
     const host = value as HostConfig;
     if (host.fs?.enabled && !host.ssh) {
       throw new ConfigError(`host "${name}" enables fs but has no ssh block`);
+    }
+    const permission = host.agent?.permission;
+    if (permission && !(PERMISSION_POLICIES as readonly string[]).includes(permission)) {
+      throw new ConfigError(
+        `host "${name}" has agent.permission "${permission}"; expected one of ${PERMISSION_POLICIES.join(", ")}`,
+      );
     }
     validated[name] = host;
   }

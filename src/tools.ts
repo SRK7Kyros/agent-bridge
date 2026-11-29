@@ -340,7 +340,7 @@ export function buildTools(cfg: BridgeConfig): ToolDef[] {
     {
       name: "bridge_agent_wait",
       description:
-        "LEVEL 3 — block until the peer's session goes idle. A timeout is latency, not failure: read messages and retry.",
+        "LEVEL 3 — block until the peer's session goes idle. Pending permission asks are answered per the host's agent.permission policy, because a headless peer cannot answer them and would otherwise sit in a tool call forever. A timeout is latency, not failure: read messages and retry.",
       inputSchema: {
         type: "object",
         properties: {

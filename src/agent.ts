@@ -179,19 +179,99 @@ export async function say(
   return { id: row.id, created: row.time?.created ?? row.created };
 }
 
+export interface PermissionAsk {
+  id: string;
+  action: string;
+  resources?: string[];
+  save?: string[];
+}
+
+export interface AnsweredPermission {
+  id: string;
+  action: string;
+  resources: string[];
+  decision: "once" | "always" | "reject";
+}
+
+const PERMISSION_POLL_MS = 5_000;
+
+export async function pendingPermissions(
+  host: HostConfig,
+  session: string,
+): Promise<PermissionAsk[]> {
+  const raw = await call<{ data?: any[] } | any[]>(
+    host,
+    "GET",
+    `/api/session/${session}/permission`,
+    undefined,
+    20_000,
+  );
+  const rows = Array.isArray(raw) ? raw : (raw?.data ?? []);
+  return rows.map((r: any) => ({
+    id: r.id,
+    action: String(r.action ?? ""),
+    resources: r.resources,
+    save: r.save,
+  }));
+}
+
+export async function replyPermission(
+  host: HostConfig,
+  session: string,
+  requestID: string,
+  decision: "once" | "always" | "reject",
+): Promise<void> {
+  await call(host, "POST", `/api/session/${session}/permission/${requestID}/reply`, { decision }, 20_000);
+}
+
+async function answerPending(
+  host: HostConfig,
+  session: string,
+  policy: "once" | "always" | "reject",
+  handled: Set<string>,
+  answered: AnsweredPermission[],
+): Promise<void> {
+  let asks: PermissionAsk[];
+  try {
+    asks = await pendingPermissions(host, session);
+  } catch {
+    // A peer too old for the permission route must not break the wait.
+    return;
+  }
+  for (const ask of asks) {
+    if (handled.has(ask.id)) continue;
+    handled.add(ask.id);
+    try {
+      await replyPermission(host, session, ask.id, policy);
+    } catch {
+      // Losing the race to a human answering in the UI is not a failure.
+      continue;
+    }
+    answered.push({ id: ask.id, action: ask.action, resources: ask.resources ?? [], decision: policy });
+  }
+}
+
 export async function waitForIdle(
   host: HostConfig,
   session: string,
   timeoutMs = 900_000,
-): Promise<{ state: "idle" | "timeout" }> {
-  try {
-    await call(host, "POST", `/api/experimental/session/${session}/wait`, {}, timeoutMs);
-    return { state: "idle" };
-  } catch (err) {
-    if (err instanceof AgentError && err.message.includes("timed out")) return { state: "timeout" };
-    if (err instanceof AgentError && err.status === 499) return { state: "timeout" };
-    throw err;
+): Promise<{ state: "idle" | "timeout"; answered: AnsweredPermission[] }> {
+  const policy = host.agent?.permission ?? "none";
+  const answered: AnsweredPermission[] = [];
+  const handled = new Set<string>();
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (policy !== "none") await answerPending(host, session, policy, handled, answered);
+    const slice = Math.min(PERMISSION_POLL_MS, Math.max(1_000, deadline - Date.now()));
+    try {
+      await call(host, "POST", `/api/experimental/session/${session}/wait`, {}, slice);
+      return { state: "idle", answered };
+    } catch (err) {
+      const stalled = err instanceof AgentError && (err.status === 499 || err.message.includes("timed out"));
+      if (!stalled) throw err;
+    }
   }
+  return { state: "timeout", answered };
 }
 
 function extractText(message: any): string {
